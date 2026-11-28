@@ -1,0 +1,13 @@
+#!/bin/sh
+# compiler driver for third party builds: musl headers, plus the startup code and posix layer when linking
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+musl=$root/build/musl
+set -- --target=x86_64-linux-musl -nostdinc -isystem "$musl/include" -fno-pie -fno-stack-protector "$@"
+for arg in "$@"; do
+    case $arg in
+        -c|-S|-E|-M|-MM) exec clang "$@" ;;
+    esac
+done
+exec clang "$@" -static -nostdlib -fuse-ld=lld -L"$musl/lib" -Wl,-e,_kristal_start -Wl,-z,max-page-size=4096 \
+    "$musl/lib/crt1.o" "$musl/lib/crti.o" "$root/build/kristal.o" "$musl/lib/libc.a" "$musl/lib/crtn.o"

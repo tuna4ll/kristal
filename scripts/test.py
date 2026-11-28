@@ -27,7 +27,7 @@ STEPS = [
     ("cd ..", ""),
     ("uname -a", "Kristal kristal 0.1 microkernel x86_64"),
     ("echo $HOME '$HOME' \"$PATH\"", "/ $HOME /bin:/sbin"),
-    ("ls /bin | cat | wc -l", "10"),
+    ("ls /bin | cat | wc -l", "11"),
     ("echo one two|cat|cat", "one two"),
     ("cat /bin/sh | cat | wc -c", str(os.path.getsize("build/initrd/bin/sh"))),
     ("cat < /etc/motd | wc -w", "3"),

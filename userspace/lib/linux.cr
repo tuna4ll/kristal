@@ -42,6 +42,12 @@ module Linux
       vector(a, Pointer(UInt64).new(b), c, true)
     elsif number == 24
       System.sleep(0_u64)
+    elsif number == 7
+      poll(Pointer(UInt8).new(a), b, c.to_i64!)
+    elsif number == 21
+      access(path(a), b)
+    elsif number == 23
+      ready(a, Pointer(UInt64).new(b), Pointer(UInt64).new(c), Pointer(UInt64).new(d), e != 0 && Pointer(Int64).new(e)[0] == 0 && Pointer(Int64).new(e)[1] == 0)
     elsif number == 32
       Posix.dup(a)
     elsif number == 33
@@ -70,6 +76,12 @@ module Linux
       Posix.getcwd(path(a), b)
     elsif number == 80
       Posix.chdir(path(a))
+    elsif number == 89
+      Posix.error(Errno::EINVAL)
+    elsif number == 95
+      0o022_i64
+    elsif number == 97
+      limit(b, 0_u64, a)
     elsif number == 96
       clock(Pointer(Int64).new(a), 1000000_u64)
     elsif number == 102 || number == 104 || number == 107 || number == 108
@@ -101,6 +113,13 @@ module Linux
       Posix.kill(b.to_i64!, c)
     elsif number == 228
       clock(Pointer(Int64).new(b), 1000000000_u64)
+    elsif number == 269 || number == 439
+      return Posix.error(Errno::EINVAL) if a.to_i64! != -100 && path(b)[0] != 47
+      access(path(b), c)
+    elsif number == 270
+      ready(a, Pointer(UInt64).new(b), Pointer(UInt64).new(c), Pointer(UInt64).new(d), e != 0 && Pointer(Int64).new(e)[0] == 0 && Pointer(Int64).new(e)[1] == 0)
+    elsif number == 302
+      limit(d, c, b)
     elsif number == 293
       Posix.pipe(Pointer(Int32).new(a), b)
     elsif number == 257 && a.to_i64! == -100
@@ -108,6 +127,80 @@ module Linux
     else
       Posix.error(Errno::ENOSYS)
     end
+  end
+
+  def self.access(file : UInt8*, mode : UInt64) : Int64
+    info = uninitialized ABI::Stat
+    result = Posix.stat(file, pointerof(info).as(UInt8*))
+    return result if result < 0
+    return Posix.error(Errno::EACCES) if mode & 1 != 0 && info.mode & 0o111_u32 == 0 && info.mode & Mode::TYPE != Mode::DIRECTORY
+    return Posix.error(Errno::EROFS) if mode & 2 != 0 && info.mode & Mode::TYPE != Mode::CHARACTER && info.mode & Mode::TYPE != Mode::FIFO
+    0_i64
+  end
+
+  # descriptors are only file handles, so there is no limit worth reporting except their count
+  def self.limit(target : UInt64, update : UInt64, resource : UInt64) : Int64
+    return 0_i64 if target == 0
+    values = Pointer(UInt64).new(target)
+    values[0] = 0xffffffffffffffff_u64
+    values[1] = 0xffffffffffffffff_u64
+    if resource == 7
+      values[0] = Posix::FDS
+      values[1] = Posix::FDS
+    elsif resource == 3
+      values[0] = Layout::STACK_MAX
+    end
+    0_i64
+  end
+
+  # there is no readiness tracking yet: a poll that may wait reports every descriptor ready
+  # and the read that follows blocks in the server, a zero timeout reports nothing ready
+  def self.ready(count : UInt64, reads : UInt64*, writes : UInt64*, errors : UInt64*, now : Bool) : Int64
+    errors.value = 0_u64 if errors.address != 0 && count > 0
+    total = 0_i64
+    words = (count &+ 63) >> 6
+    i = 0_u64
+    while i < words
+      if now
+        reads[i] = 0_u64 if reads.address != 0
+      else
+        total = total &+ bits(reads, i) &+ bits(writes, i)
+      end
+      i = i &+ 1
+    end
+    if now && writes.address != 0
+      i = 0_u64
+      while i < words
+        total = total &+ bits(writes, i)
+        i = i &+ 1
+      end
+    end
+    total
+  end
+
+  def self.bits(set : UInt64*, index : UInt64) : Int64
+    return 0_i64 if set.address == 0
+    value = set[index]
+    total = 0_i64
+    while value != 0
+      total = total &+ 1
+      value = value & (value &- 1)
+    end
+    total
+  end
+
+  def self.poll(entries : UInt8*, count : UInt64, timeout : Int64) : Int64
+    ready = 0_i64
+    i = 0_u64
+    while i < count
+      entry = entries + (i << 3).to_i64!
+      wanted = (entry + 4_i64).as(UInt16*).value
+      result = timeout == 0 ? wanted & 4_u16 : wanted & 5_u16
+      (entry + 6_i64).as(UInt16*).value = result
+      ready = ready &+ 1 if result != 0
+      i = i &+ 1
+    end
+    ready
   end
 
   def self.vector(fd : UInt64, entries : UInt64*, count : UInt64, write : Bool) : Int64
