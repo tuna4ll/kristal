@@ -343,6 +343,21 @@ module Posix
     request(fd, pointerof(message), buffer, count)
   end
 
+  def self.unlink(path : UInt8*, flags : UInt64) : Int64
+    message = uninitialized ABI::Message
+    clear(pointerof(message), Op::UNLINK)
+    message.a = flags
+    buffer = uninitialized UInt8[256]
+    path_request(Op::UNLINK, path, pointerof(message), pointerof(buffer).as(UInt8*), 0_u64)
+  end
+
+  def self.mkdir(path : UInt8*) : Int64
+    message = uninitialized ABI::Message
+    clear(pointerof(message), Op::MKDIR)
+    buffer = uninitialized UInt8[256]
+    path_request(Op::MKDIR, path, pointerof(message), pointerof(buffer).as(UInt8*), 0_u64)
+  end
+
   def self.chdir(path : UInt8*) : Int64
     info = uninitialized ABI::Stat
     result = stat(path, pointerof(info).as(UInt8*))

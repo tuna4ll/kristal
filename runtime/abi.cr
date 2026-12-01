@@ -77,6 +77,8 @@ module Flag
   ACCESS    =       3_u64
   WRITE     =       1_u64
   CREATE    =    0x40_u64
+  EXCLUSIVE =    0x80_u64
+  APPEND    =   0x400_u64
   TRUNCATE  =   0x200_u64
   DIRECTORY = 0x10000_u64
   CLOEXEC   = 0x80000_u64
@@ -153,6 +155,8 @@ module Op
   SEEK     =  9_u64
   IOCTL    = 10_u64
   PIPE     = 11_u64
+  UNLINK   = 12_u64
+  MKDIR    = 13_u64
 end
 
 # linux numbering, so a future libc can pass these through unchanged
@@ -187,6 +191,7 @@ module Errno
   EDEADLK      = 35_i64
   ENAMETOOLONG = 36_i64
   ENOSYS       = 38_i64
+  ENOTEMPTY    = 39_i64
 end
 
 module Layout

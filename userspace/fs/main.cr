@@ -9,6 +9,8 @@ lib FS
     mode : UInt32
     size : UInt64
     data : UInt8*
+    capacity : UInt64
+    writable : UInt64
   end
 
   struct File
@@ -17,10 +19,11 @@ lib FS
     refs : UInt64
     pipe : UInt64
     side : UInt64
+    append : UInt64
   end
 end
 
-# read only view of the initrd, plus /dev/console which is handed off to the console service
+# the initrd read only, /tmp kept in memory, and /dev/console handed off to the console service
 module Tree
   NODES = 512_u64
   FILES = 128_u64
@@ -51,6 +54,8 @@ module Tree
     node.value.mode = mode
     node.value.size = size
     node.value.data = data
+    node.value.capacity = 0_u64
+    node.value.writable = 0_u64
     @@count = @@count &+ 1
     @@count &- 1
   end
@@ -72,6 +77,8 @@ module Tree
     end
     add("dev".to_unsafe, Mode::DIRECTORY | 0o755_u32, 0_u64, data_none) if lookup("dev".to_unsafe) == NODES
     @@console = add("dev/console".to_unsafe, Mode::CHARACTER | 0o620_u32, 0_u64, data_none)
+    temporary = add("tmp".to_unsafe, Mode::DIRECTORY | 0o1777_u32, 0_u64, data_none)
+    (nodes + temporary.to_i64!).value.writable = 1_u64
     i = 1_u64
     while i < @@count
       node = nodes + i.to_i64!
@@ -103,10 +110,58 @@ module Tree
     path += 1_i64 if path[0] == 47
     i = 0_u64
     while i < @@count
-      return i if Text.equal?(nodes[i].name, path)
+      return i if Text.equal?(nodes[i].name, path) && (i == 0 || nodes[i].parent != NODES)
       i = i &+ 1
     end
     NODES
+  end
+
+  # the directory a new entry would go in, if it exists and may be written
+  def self.container(path : UInt8*) : UInt64
+    found = parent(path)
+    return NODES unless directory?(found) && nodes[found].writable != 0
+    found
+  end
+
+  def self.create(path : UInt8*, mode : UInt32) : UInt64
+    path += 1_i64 if path[0] == 47
+    home = container(path)
+    return NODES if home == NODES || @@count == NODES
+    index = add(path, mode, 0_u64, data_none)
+    node = nodes + index.to_i64!
+    node.value.writable = 1_u64
+    node.value.parent = home
+    index
+  end
+
+  def self.empty?(index : UInt64) : Bool
+    i = 1_u64
+    while i < @@count
+      return false if nodes[i].parent == index
+      i = i &+ 1
+    end
+    true
+  end
+
+  # unlinked nodes stay allocated for files that are still open
+  def self.remove(index : UInt64)
+    (nodes + index.to_i64!).value.parent = NODES
+  end
+
+  def self.grow(node : FS::Node*, size : UInt64) : Bool
+    return true if size <= node.value.capacity
+    capacity = node.value.capacity == 0 ? 4096_u64 : node.value.capacity
+    while capacity < size
+      capacity = capacity << 1
+    end
+    block = Posix.mmap(0_u64, capacity, 3_u64, 0x22_u64, -1_i64)
+    return false if block < 0
+    target = Pointer(UInt8).new(block.to_u64!)
+    memcpy(target, node.value.data, node.value.size) if node.value.size != 0
+    Posix.munmap(node.value.data.address, node.value.capacity) if node.value.capacity != 0
+    node.value.data = target
+    node.value.capacity = capacity
+    true
   end
 
   def self.directory?(index : UInt64) : Bool
@@ -123,6 +178,7 @@ module Tree
         file.value.refs = 1_u64
         file.value.pipe = 0_u64
         file.value.side = 0_u64
+        file.value.append = 0_u64
         return i
       end
       i = i &+ 1
@@ -189,6 +245,24 @@ def fail(message : ABI::Message*, error : Int64)
   message.value.tag = (0_i64 &- error).to_u64!
 end
 
+def change(op : UInt64, index : UInt64, path : UInt8*, flags : UInt64, message : ABI::Message*) : Bool
+  if op == Op::MKDIR
+    return Pipes.fail_now(message, Errno::EEXIST) if index != Tree::NODES
+    return Pipes.fail_now(message, Errno::EROFS) if Tree.create(path, Mode::DIRECTORY | 0o755_u32) == Tree::NODES
+    return true
+  end
+  return Pipes.fail_now(message, Errno::ENOENT) if index == Tree::NODES
+  node = Tree.nodes + index.to_i64!
+  return Pipes.fail_now(message, Errno::EROFS) if node.value.writable == 0 || Tree.nodes[node.value.parent].writable == 0
+  directory = Tree.directory?(index)
+  # flag 0x200 is AT_REMOVEDIR, so this one request covers unlink and rmdir
+  return Pipes.fail_now(message, Errno::EISDIR) if directory && flags & 0x200 == 0
+  return Pipes.fail_now(message, Errno::ENOTDIR) if !directory && flags & 0x200 != 0
+  return Pipes.fail_now(message, Errno::ENOTEMPTY) if directory && !Tree.empty?(index)
+  Tree.remove(index)
+  true
+end
+
 # returns false when the answer has to wait for a pipe
 def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UInt64) : Bool
   op = message.value.tag
@@ -200,17 +274,24 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
     Pipes.create(message)
     return true
   end
-  if op == Op::OPEN || op == Op::STAT
+  if op == Op::OPEN || op == Op::STAT || op == Op::UNLINK || op == Op::MKDIR
     return Pipes.fail_now(message, Errno::ENAMETOOLONG) if request == 0 || request >= capacity
     data[request] = 0_u8
     index = Tree.lookup(data)
+    flags = message.value.a
+    return change(op, index, data, flags, message) if op == Op::UNLINK || op == Op::MKDIR
+    if index == Tree::NODES && op == Op::OPEN && flags & Flag::CREATE != 0
+      index = Tree.create(data, Mode::REGULAR | 0o644_u32)
+      return Pipes.fail_now(message, Errno::EROFS) if index == Tree::NODES
+    elsif op == Op::OPEN && flags & Flag::CREATE != 0 && flags & Flag::EXCLUSIVE != 0
+      return Pipes.fail_now(message, Errno::EEXIST)
+    end
     return Pipes.fail_now(message, Errno::ENOENT) if index == Tree::NODES
     if op == Op::STAT
       Tree.stat(index, data)
       message.value.length = sizeof(ABI::Stat).to_u64!
       return true
     end
-    flags = message.value.a
     return Pipes.fail_now(message, Errno::ENOTDIR) if flags & Flag::DIRECTORY != 0 && !Tree.directory?(index)
     if index == Tree.console
       # the caller talks to the console service directly from now on
@@ -219,9 +300,14 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
       return true
     end
     return Pipes.fail_now(message, Errno::EISDIR) if flags & Flag::ACCESS != 0 && Tree.directory?(index)
-    return Pipes.fail_now(message, Errno::EROFS) if flags & (Flag::ACCESS | Flag::CREATE | Flag::TRUNCATE) != 0
+    node = Tree.nodes + index.to_i64!
+    if flags & (Flag::ACCESS | Flag::TRUNCATE) != 0
+      return Pipes.fail_now(message, Errno::EROFS) if node.value.writable == 0
+      node.value.size = 0_u64 if flags & Flag::TRUNCATE != 0
+    end
     id = Tree.open(index)
     return Pipes.fail_now(message, Errno::EMFILE) if id == 0
+    (Tree.files + id.to_i64!).value.append = 1_u64 if flags & Flag::APPEND != 0
     message.value.tag = id
     return true
   end
@@ -262,7 +348,15 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
     message.value.length = count
     message.value.tag = count
   elsif op == Op::WRITE
-    fail(message, Errno::EROFS)
+    return Pipes.fail_now(message, Errno::EROFS) if node.value.writable == 0 || Tree.directory?(file.value.node)
+    file.value.offset = node.value.size if file.value.append != 0
+    finish = file.value.offset &+ request
+    return Pipes.fail_now(message, Errno::ENOSPC) unless Tree.grow(node, finish)
+    memset(node.value.data + node.value.size.to_i64!, 0, file.value.offset &- node.value.size) if file.value.offset > node.value.size
+    memcpy(node.value.data + file.value.offset.to_i64!, data, request)
+    file.value.offset = finish
+    node.value.size = finish if finish > node.value.size
+    message.value.tag = request
   elsif op == Op::CLOSE
     file.value.refs = file.value.refs &- 1
   elsif op == Op::DUP

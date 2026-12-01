@@ -76,6 +76,12 @@ module Linux
       Posix.getcwd(path(a), b)
     elsif number == 80
       Posix.chdir(path(a))
+    elsif number == 83
+      Posix.mkdir(path(a))
+    elsif number == 84
+      Posix.unlink(path(a), 0x200_u64)
+    elsif number == 87
+      Posix.unlink(path(a), 0_u64)
     elsif number == 89
       Posix.error(Errno::EINVAL)
     elsif number == 95
@@ -113,6 +119,9 @@ module Linux
       Posix.kill(b.to_i64!, c)
     elsif number == 228
       clock(Pointer(Int64).new(b), 1000000000_u64)
+    elsif number == 258 || number == 263
+      return Posix.error(Errno::EINVAL) if a.to_i64! != -100 && path(b)[0] != 47
+      number == 258 ? Posix.mkdir(path(b)) : Posix.unlink(path(b), c)
     elsif number == 269 || number == 439
       return Posix.error(Errno::EINVAL) if a.to_i64! != -100 && path(b)[0] != 47
       access(path(b), c)
