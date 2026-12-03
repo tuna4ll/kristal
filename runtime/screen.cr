@@ -20,6 +20,9 @@ module Screen
   @@column = 0_u64
   @@row = 0_u64
   @@cells = uninitialized UInt8[65536]
+  @@escape = 0
+  @@arguments = uninitialized UInt64[2]
+  @@argument = 0
 
   def self.init(address : UInt64, width : UInt64, height : UInt64, pitch : UInt64, red : UInt64, green : UInt64, blue : UInt64) : Bool
     return false if red > 24 || green > 24 || blue > 24
@@ -108,8 +111,73 @@ module Screen
     cursor(true)
   end
 
+  def self.blank(first : UInt64, last : UInt64)
+    index = first
+    while index < last
+      cells[index] = 32_u8
+      draw(index.unsafe_mod(@@columns), index.unsafe_div(@@columns), false)
+      index = index &+ 1
+    end
+  end
+
+  # enough of ecma-48 for readline: cursor moves, erasing and absolute positions
+  def self.control(value : UInt8)
+    arguments = pointerof(@@arguments).as(UInt64*)
+    if value >= 48 && value <= 57
+      arguments[@@argument] = arguments[@@argument] &* 10 &+ (value &- 48).to_u64!
+      return
+    elsif value == 59
+      @@argument = 1 if @@argument == 0
+      return
+    elsif value == 63
+      return
+    end
+    @@escape = 0
+    count = arguments[0] == 0 ? 1_u64 : arguments[0]
+    here = @@row &* @@columns &+ @@column
+    if value == 65
+      @@row = count > @@row ? 0_u64 : @@row &- count
+    elsif value == 66
+      @@row = @@row &+ count
+      @@row = @@rows &- 1 if @@row >= @@rows
+    elsif value == 67
+      @@column = @@column &+ count
+      @@column = @@columns &- 1 if @@column >= @@columns
+    elsif value == 68
+      @@column = count > @@column ? 0_u64 : @@column &- count
+    elsif value == 72 || value == 102
+      @@row = arguments[0] == 0 ? 0_u64 : arguments[0] &- 1
+      @@column = arguments[1] == 0 ? 0_u64 : arguments[1] &- 1
+      @@row = @@rows &- 1 if @@row >= @@rows
+      @@column = @@columns &- 1 if @@column >= @@columns
+    elsif value == 75
+      start = @@row &* @@columns
+      if arguments[0] == 0
+        blank(here, start &+ @@columns)
+      elsif arguments[0] == 1
+        blank(start, here &+ 1)
+      else
+        blank(start, start &+ @@columns)
+      end
+    elsif value == 74
+      blank(arguments[0] == 2 ? 0_u64 : here, @@rows &* @@columns)
+    end
+  end
+
   def self.put(value : UInt8)
-    if value == 10
+    if @@escape == 1
+      @@escape = value == 91 ? 2 : 0
+      pointerof(@@arguments).as(UInt64*)[0] = 0_u64
+      pointerof(@@arguments).as(UInt64*)[1] = 0_u64
+      @@argument = 0
+      return
+    elsif @@escape == 2
+      control(value)
+      return
+    end
+    if value == 27
+      @@escape = 1
+    elsif value == 10
       newline
     elsif value == 13
       @@column = 0_u64
@@ -120,6 +188,8 @@ module Screen
       while @@column & 7 != 0
         put(32_u8)
       end
+    elsif value == 7
+      return
     elsif value >= 32 && value != 127
       value = 63_u8 if value > 126
       newline if @@column >= @@columns

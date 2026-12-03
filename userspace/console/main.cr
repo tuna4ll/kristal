@@ -36,7 +36,13 @@ def input
     code = Arch.port_in(0x60_u16)
     next if status & 0x20 != 0
     value = Keyboard.translate(code)
-    Terminal.key(value) if value != 0
+    if value >= 0x80
+      Terminal.key(27_u8)
+      Terminal.key(91_u8)
+      Terminal.key(value & 0x7f)
+    elsif value != 0
+      Terminal.key(value)
+    end
   end
 end
 

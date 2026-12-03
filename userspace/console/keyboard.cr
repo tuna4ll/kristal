@@ -22,7 +22,18 @@ module Keyboard
       @@control = !release
       return 0_u8
     end
-    return 0_u8 if release || extended || key >= 58
+    return 0_u8 if release
+    # arrows and friends come back as 0x80 plus the letter of their escape sequence
+    if extended
+      return 0xc1_u8 if key == 0x48
+      return 0xc2_u8 if key == 0x50
+      return 0xc3_u8 if key == 0x4d
+      return 0xc4_u8 if key == 0x4b
+      return 0xc8_u8 if key == 0x47
+      return 0xc6_u8 if key == 0x4f
+      return 0_u8
+    end
+    return 0_u8 if key >= 58
     value = (@@shift ? SHIFT : PLAIN).to_unsafe[key]
     value = value & 0x1f_u8 if @@control && value >= 0x40
     value
