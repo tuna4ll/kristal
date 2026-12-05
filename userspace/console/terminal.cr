@@ -67,7 +67,6 @@ module Terminal
     if local & ISIG != 0 && (value == 3 || value == 26 || value == 28)
       echo(94_u8)
       echo(value &+ 64_u8)
-      echo(10_u8)
       @@length = 0_u64
       # ^c, ^z and ^\ go to the foreground group the shell picked with tcsetpgrp
       signal = value == 3 ? 2_u64 : (value == 26 ? 20_u64 : 3_u64)

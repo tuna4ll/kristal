@@ -1,6 +1,10 @@
 require "../lib/prelude"
 require "../lib/tar"
 
+# what the console understands, in the form bash's own termcap library reads from the environment
+TERMCAP = "TERMCAP=kristal|kristal console:am:xn:bs:co#80:li#25:le=^H:nd=\\E[C:up=\\E[A:do=^J:cr=^M:" \
+          "ce=\\E[K:cd=\\E[J:cl=\\E[H\\E[2J:ho=\\E[H:cm=\\E[%i%d;%dH:ku=\\E[A:kd=\\E[B:kr=\\E[C:kl=\\E[D:kh=\\E[H:@7=\\E[F:"
+
 module Init
   ALL = Device::DISPLAY | Device::SERIAL | Device::KEYBOARD | Device::INITRD
   @@initrd = Pointer(UInt8).new(0_u64)
@@ -57,14 +61,21 @@ def main(argc : UInt64, argv : UInt8**) : Int32
   Out.print("Kristal: userspace console online\n")
   shell = Posix.fork
   if shell == 0
-    words = uninitialized UInt8*[5]
+    words = uninitialized UInt8*[7]
     list = pointerof(words).as(UInt8**)
-    list[0] = "sh".to_unsafe
+    list[0] = "bash".to_unsafe
     list[1] = Pointer(UInt8).new(0_u64)
     list[2] = "PATH=/bin:/sbin".to_unsafe
-    list[3] = "HOME=/".to_unsafe
-    list[4] = Pointer(UInt8).new(0_u64)
-    Posix.execve("/bin/sh".to_unsafe, list, list + 2_i64)
+    list[3] = "HOME=/root".to_unsafe
+    list[4] = "TERM=kristal".to_unsafe
+    list[5] = TERMCAP.to_unsafe
+    list[6] = Pointer(UInt8).new(0_u64)
+    # a session of its own that owns the terminal, the way login would leave it
+    System.invoke(Sys::SETPGID)
+    group = System.pid.to_u32!
+    Posix.ioctl(0_u64, 0x5410_u64, pointerof(group).as(UInt8*))
+    Posix.chdir("/root".to_unsafe)
+    Posix.execve("/bin/bash".to_unsafe, list, list + 2_i64)
     return 127
   end
   return 1 if shell < 0

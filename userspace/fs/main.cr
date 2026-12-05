@@ -33,6 +33,8 @@ module Tree
   @@used = 0_u64
   @@count = 0_u64
   @@console = 0_u64
+  @@tty = 0_u64
+  @@null = 0_u64
 
   def self.nodes : FS::Node*
     pointerof(@@nodes).as(FS::Node*)
@@ -42,8 +44,12 @@ module Tree
     pointerof(@@files).as(FS::File*)
   end
 
-  def self.console : UInt64
-    @@console
+  def self.null : UInt64
+    @@null
+  end
+
+  def self.terminal?(index : UInt64) : Bool
+    index == @@console || index == @@tty
   end
 
   def self.add(name : UInt8*, mode : UInt32, size : UInt64, data : UInt8*) : UInt64
@@ -77,6 +83,8 @@ module Tree
     end
     add("dev".to_unsafe, Mode::DIRECTORY | 0o755_u32, 0_u64, data_none) if lookup("dev".to_unsafe) == NODES
     @@console = add("dev/console".to_unsafe, Mode::CHARACTER | 0o620_u32, 0_u64, data_none)
+    @@tty = add("dev/tty".to_unsafe, Mode::CHARACTER | 0o666_u32, 0_u64, data_none)
+    @@null = add("dev/null".to_unsafe, Mode::CHARACTER | 0o666_u32, 0_u64, data_none)
     temporary = add("tmp".to_unsafe, Mode::DIRECTORY | 0o1777_u32, 0_u64, data_none)
     (nodes + temporary.to_i64!).value.writable = 1_u64
     i = 1_u64
@@ -293,7 +301,7 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
       return true
     end
     return Pipes.fail_now(message, Errno::ENOTDIR) if flags & Flag::DIRECTORY != 0 && !Tree.directory?(index)
-    if index == Tree.console
+    if Tree.terminal?(index)
       # the caller talks to the console service directly from now on
       message.value.cap = Posix.handles[1]
       message.value.b = 1_u64
@@ -301,7 +309,7 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
     end
     return Pipes.fail_now(message, Errno::EISDIR) if flags & Flag::ACCESS != 0 && Tree.directory?(index)
     node = Tree.nodes + index.to_i64!
-    if flags & (Flag::ACCESS | Flag::TRUNCATE) != 0
+    if flags & (Flag::ACCESS | Flag::TRUNCATE) != 0 && index != Tree.null
       return Pipes.fail_now(message, Errno::EROFS) if node.value.writable == 0
       node.value.size = 0_u64 if flags & Flag::TRUNCATE != 0
     end
@@ -347,6 +355,8 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
     file.value.offset = file.value.offset &+ count
     message.value.length = count
     message.value.tag = count
+  elsif op == Op::WRITE && file.value.node == Tree.null
+    message.value.tag = request
   elsif op == Op::WRITE
     return Pipes.fail_now(message, Errno::EROFS) if node.value.writable == 0 || Tree.directory?(file.value.node)
     file.value.offset = node.value.size if file.value.append != 0

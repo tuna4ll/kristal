@@ -10,7 +10,7 @@ QEMU := qemu-system-x86_64 -machine q35 -cpu qemu64,+nx -m 128M -display gtk -vg
 RUNTIME := $(wildcard runtime/*.cr userspace/lib/*.cr) scripts/compile.sh
 SBIN := console fs
 UTILS := cat echo ls mkdir rm sleep uname wc
-BIN := sh selftest $(UTILS)
+BIN := selftest $(UTILS)
 CBIN := hello sigtest
 PROGRAMS := $(SBIN) $(BIN) $(CBIN)
 
