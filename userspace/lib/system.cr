@@ -41,8 +41,12 @@ module System
     invoke(Sys::CALL, handle, message.address, buffer.address, capacity)
   end
 
-  def self.receive(handle : UInt64, message : ABI::Message*, buffer : UInt8*, capacity : UInt64) : Int64
-    invoke(Sys::RECEIVE, handle, message.address, buffer.address, capacity)
+  def self.receive(handle : UInt64, message : ABI::Message*, buffer : UInt8*, capacity : UInt64, timeout : UInt64 = 0_u64) : Int64
+    invoke(Sys::RECEIVE, handle, message.address, buffer.address, capacity, timeout)
+  end
+
+  def self.notify(handle : UInt64, bits : UInt64) : Int64
+    invoke(Sys::NOTIFY, handle, bits)
   end
 
   def self.reply(handle : UInt64, pid : UInt64, message : ABI::Message*, buffer : UInt8*) : Int64

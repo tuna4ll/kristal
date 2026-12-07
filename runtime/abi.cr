@@ -128,6 +128,7 @@ module Sys
   KILL       = 25_u64
   SIGRETURN  = 26_u64
   SIGSUSPEND = 27_u64
+  NOTIFY     = 28_u64
 end
 
 module Right
@@ -161,37 +162,38 @@ end
 
 # linux numbering, so a future libc can pass these through unchanged
 module Errno
-  EPERM        =  1_i64
-  ENOENT       =  2_i64
-  ESRCH        =  3_i64
-  EINTR        =  4_i64
-  EIO          =  5_i64
-  E2BIG        =  7_i64
-  ENOEXEC      =  8_i64
-  EBADF        =  9_i64
-  ECHILD       = 10_i64
-  EAGAIN       = 11_i64
-  ENOMEM       = 12_i64
-  EACCES       = 13_i64
-  EFAULT       = 14_i64
-  EBUSY        = 16_i64
-  EEXIST       = 17_i64
-  ENODEV       = 19_i64
-  ENOTDIR      = 20_i64
-  EISDIR       = 21_i64
-  EINVAL       = 22_i64
-  ENFILE       = 23_i64
-  EMFILE       = 24_i64
-  ENOTTY       = 25_i64
-  ENOSPC       = 28_i64
-  ESPIPE       = 29_i64
-  EROFS        = 30_i64
-  EPIPE        = 32_i64
-  ERANGE       = 34_i64
-  EDEADLK      = 35_i64
-  ENAMETOOLONG = 36_i64
-  ENOSYS       = 38_i64
-  ENOTEMPTY    = 39_i64
+  EPERM        =   1_i64
+  ENOENT       =   2_i64
+  ESRCH        =   3_i64
+  EINTR        =   4_i64
+  EIO          =   5_i64
+  E2BIG        =   7_i64
+  ENOEXEC      =   8_i64
+  EBADF        =   9_i64
+  ECHILD       =  10_i64
+  EAGAIN       =  11_i64
+  ENOMEM       =  12_i64
+  EACCES       =  13_i64
+  EFAULT       =  14_i64
+  EBUSY        =  16_i64
+  EEXIST       =  17_i64
+  ENODEV       =  19_i64
+  ENOTDIR      =  20_i64
+  EISDIR       =  21_i64
+  EINVAL       =  22_i64
+  ENFILE       =  23_i64
+  EMFILE       =  24_i64
+  ENOTTY       =  25_i64
+  ENOSPC       =  28_i64
+  ESPIPE       =  29_i64
+  EROFS        =  30_i64
+  EPIPE        =  32_i64
+  ERANGE       =  34_i64
+  EDEADLK      =  35_i64
+  ENAMETOOLONG =  36_i64
+  ENOSYS       =  38_i64
+  ENOTEMPTY    =  39_i64
+  ETIMEDOUT    = 110_i64
 end
 
 module Layout

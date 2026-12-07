@@ -225,7 +225,7 @@ module IPC
     server.value.state = Processes::READY if server.value.state == Processes::RECEIVING
   end
 
-  def self.receive(frame : UInt64*, handle : UInt64, address : UInt64, buffer : UInt64, capacity : UInt64) : UInt64*
+  def self.receive(frame : UInt64*, handle : UInt64, address : UInt64, buffer : UInt64, capacity : UInt64, timeout : UInt64) : UInt64*
     task = Processes.current
     id = resolve(task, handle, RECEIVE)
     return Syscalls.fail(frame, 0_i64 &- id) if id < 0
@@ -251,6 +251,7 @@ module IPC
     return Syscalls.fail(frame, Errno::EBUSY) if ep.value.receiver != 0
     ep.value.receiver = task.value.slot &+ 1
     task.value.ipc_endpoint = id.to_u64!
+    task.value.deadline = timeout == 0 ? 0_u64 : Timer.ticks &+ timeout
     Processes.block(frame, Processes::RECEIVING)
   end
 
@@ -289,6 +290,15 @@ module IPC
     Memory.copy_user(task.value.root, task.value.ipc_message, data.as(UInt8*), 64_u64, true)
     task.value.frame[Frame::RAX] = 0_u64
     task.value.ipc_endpoint = 0_u64
+  end
+
+  # lets a holder of a call right raise notification bits without blocking on the receiver
+  def self.raise_bits(frame : UInt64*, handle : UInt64, bits : UInt64) : UInt64*
+    id = resolve(Processes.current, handle, CALL)
+    return Syscalls.fail(frame, 0_i64 &- id) if id < 0
+    notify(id.to_u64!, bits) if bits != 0 && endpoint(id.to_u64!).value.receivers != 0
+    frame[Frame::RAX] = 0_u64
+    frame
   end
 
   def self.notify(id : UInt64, bits : UInt64)

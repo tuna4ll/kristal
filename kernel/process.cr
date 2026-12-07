@@ -31,6 +31,7 @@ lib Kernel
     saved_mask : UInt64
     suspended : UInt64
     sender : UInt64
+    deadline : UInt64
   end
 end
 
@@ -422,6 +423,10 @@ module Processes
     while i < MAX
       process = slot(i)
       if process.value.state == SLEEPING && (Timer.ticks &- process.value.wake_tick).to_i64! >= 0
+        process.value.state = READY
+      elsif process.value.state == RECEIVING && process.value.deadline != 0 && (Timer.ticks &- process.value.deadline).to_i64! >= 0
+        IPC.cancel(process)
+        process.value.frame[Frame::RAX] = (0_i64 &- Errno::ETIMEDOUT).to_u64!
         process.value.state = READY
       end
       i = i &+ 1

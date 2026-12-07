@@ -28,7 +28,7 @@ module Syscalls
     elsif number == Sys::CALL
       return IPC.call(frame, a, b, c, d)
     elsif number == Sys::RECEIVE
-      return IPC.receive(frame, a, b, c, d)
+      return IPC.receive(frame, a, b, c, d, e)
     elsif number == Sys::REPLY
       return IPC.reply(frame, a, b, c, d)
     elsif number == Sys::ENDPOINT
@@ -70,6 +70,8 @@ module Syscalls
       return Signals.sigreturn(frame, a)
     elsif number == Sys::SIGSUSPEND
       return Signals.suspend(frame, a)
+    elsif number == Sys::NOTIFY
+      return IPC.raise_bits(frame, a, b)
     elsif number == Sys::COPY
       return IPC.copy(frame, a, b)
     elsif number == Sys::IRQ
