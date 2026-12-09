@@ -43,11 +43,11 @@ module Linux
     elsif number == 24
       System.sleep(0_u64)
     elsif number == 7
-      poll(Pointer(UInt8).new(a), b, c.to_i64!)
+      Posix.poll(Pointer(UInt8).new(a), b, c.to_i64! < 0 ? -1_i64 : ticks(c, 1000_u64))
     elsif number == 21
       access(path(a), b)
     elsif number == 23
-      ready(a, Pointer(UInt64).new(b), Pointer(UInt64).new(c), Pointer(UInt64).new(d), e != 0 && Pointer(Int64).new(e)[0] == 0 && Pointer(Int64).new(e)[1] == 0)
+      choose(a, b, c, d, e, 1000000_u64, 0_u64)
     elsif number == 32
       Posix.dup(a)
     elsif number == 33
@@ -126,7 +126,9 @@ module Linux
       return Posix.error(Errno::EINVAL) if a.to_i64! != -100 && path(b)[0] != 47
       access(path(b), c)
     elsif number == 270
-      ready(a, Pointer(UInt64).new(b), Pointer(UInt64).new(c), Pointer(UInt64).new(d), e != 0 && Pointer(Int64).new(e)[0] == 0 && Pointer(Int64).new(e)[1] == 0)
+      choose(a, b, c, d, e, 1000000000_u64, f == 0 ? 0_u64 : Pointer(UInt64).new(f).value)
+    elsif number == 271
+      masked(d) { Posix.poll(path(a), b, c == 0 ? -1_i64 : interval(c, 1000000000_u64)) }
     elsif number == 302
       limit(d, c, b)
     elsif number == 293
@@ -162,54 +164,83 @@ module Linux
     0_i64
   end
 
-  # there is no readiness tracking yet: a poll that may wait reports every descriptor ready
-  # and the read that follows blocks in the server, a zero timeout reports nothing ready
-  def self.ready(count : UInt64, reads : UInt64*, writes : UInt64*, errors : UInt64*, now : Bool) : Int64
-    errors.value = 0_u64 if errors.address != 0 && count > 0
-    total = 0_i64
-    words = (count &+ 63) >> 6
-    i = 0_u64
-    while i < words
-      if now
-        reads[i] = 0_u64 if reads.address != 0
-      else
-        total = total &+ bits(reads, i) &+ bits(writes, i)
-      end
-      i = i &+ 1
-    end
-    if now && writes.address != 0
-      i = 0_u64
-      while i < words
-        total = total &+ bits(writes, i)
-        i = i &+ 1
-      end
-    end
-    total
+  # rounds up to whole 10ms ticks, units is what one second holds in the second word
+  def self.interval(address : UInt64, units : UInt64) : Int64
+    time = Pointer(Int64).new(address)
+    (time[0] &* 100 &+ (time[1] &+ units.unsafe_div(100_u64).to_i64! &- 1).unsafe_div(units.unsafe_div(100_u64).to_i64!))
   end
 
-  def self.bits(set : UInt64*, index : UInt64) : Int64
-    return 0_i64 if set.address == 0
-    value = set[index]
-    total = 0_i64
-    while value != 0
-      total = total &+ 1
-      value = value & (value &- 1)
-    end
-    total
+  def self.ticks(milliseconds : UInt64, units : UInt64) : Int64
+    ((milliseconds &+ 9).unsafe_div(10_u64)).to_i64!
   end
 
-  def self.poll(entries : UInt8*, count : UInt64, timeout : Int64) : Int64
-    ready = 0_i64
+  def self.masked(set : UInt64, &)
+    return yield if set == 0
+    old = 0_u64
+    Posix.sigprocmask(2_u64, Pointer(UInt8).new(set), pointerof(old).as(UInt8*))
+    result = yield
+    Posix.sigprocmask(2_u64, pointerof(old).as(UInt8*), Pointer(UInt8).new(0_u64))
+    result
+  end
+
+  # select and pselect6 become one poll over the descriptors named in the three sets
+  def self.choose(count : UInt64, reads : UInt64, writes : UInt64, errors : UInt64, time : UInt64, units : UInt64, mask : UInt64) : Int64
+    return Posix.error(Errno::EINVAL) if count > Posix::FDS
+    entries = uninitialized UInt64[64]
+    list = pointerof(entries).as(UInt8*)
+    used = 0_u64
+    fd = 0_u64
+    while fd < count
+      wanted = 0_u16
+      wanted = wanted | 1_u16 if member?(reads, fd)
+      wanted = wanted | 4_u16 if member?(writes, fd)
+      wanted = wanted | 2_u16 if member?(errors, fd)
+      if wanted != 0
+        entry = list + (used << 3).to_i64!
+        entry.as(Int32*).value = fd.to_i32!
+        (entry + 4_i64).as(UInt16*).value = wanted
+        used = used &+ 1
+      end
+      fd = fd &+ 1
+    end
+    timeout = time == 0 ? -1_i64 : interval(time, units)
+    result = masked(mask) { Posix.poll(list, used, timeout) }
+    return result if result < 0
+    clear(reads, count)
+    clear(writes, count)
+    clear(errors, count)
+    total = 0_i64
     i = 0_u64
-    while i < count
-      entry = entries + (i << 3).to_i64!
+    while i < used
+      entry = list + (i << 3).to_i64!
+      fd = entry.as(Int32*).value.to_u64!
       wanted = (entry + 4_i64).as(UInt16*).value
-      result = timeout == 0 ? wanted & 4_u16 : wanted & 5_u16
-      (entry + 6_i64).as(UInt16*).value = result
-      ready = ready &+ 1 if result != 0
+      got = (entry + 6_i64).as(UInt16*).value
+      if got & (1_u16 | 16_u16 | 8_u16 | 32_u16) != 0 && wanted & 1 != 0
+        mark(reads, fd)
+        total = total &+ 1
+      end
+      if got & (4_u16 | 8_u16 | 32_u16) != 0 && wanted & 4 != 0
+        mark(writes, fd)
+        total = total &+ 1
+      end
       i = i &+ 1
     end
-    ready
+    total
+  end
+
+  def self.member?(set : UInt64, fd : UInt64) : Bool
+    set != 0 && Pointer(UInt64).new(set)[fd >> 6] & (1_u64 << (fd & 63)) != 0
+  end
+
+  def self.mark(set : UInt64, fd : UInt64)
+    words = Pointer(UInt64).new(set)
+    words[fd >> 6] = words[fd >> 6] | (1_u64 << (fd & 63))
+  end
+
+  def self.clear(set : UInt64, count : UInt64)
+    return if set == 0
+    memset(Pointer(UInt8).new(set), 0, ((count &+ 63) >> 6) << 3)
   end
 
   def self.vector(fd : UInt64, entries : UInt64*, count : UInt64, write : Bool) : Int64

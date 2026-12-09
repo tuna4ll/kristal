@@ -12,6 +12,8 @@ module Posix
   @@root = 0_u64
   @@service = 0_u64
   @@break = 0_u64
+  @@events = 0_u64
+  @@events_owner = 0_u64
   @@mapped = Layout::MAP
 
   def self.handles : UInt64*
@@ -522,6 +524,70 @@ module Posix
   end
 
   # servers count references, so everything still open is given back first
+  # every process waits on an endpoint of its own, a forked child must not share its parent's
+  def self.events : Int64
+    pid = System.pid.to_u64!
+    return @@events.to_i64! if @@events != 0 && @@events_owner == pid
+    System.close(@@events) if @@events != 0
+    @@events = 0_u64
+    handle = System.endpoint
+    return handle if handle < 0
+    @@events = handle.to_u64!
+    @@events_owner = pid
+    handle
+  end
+
+  def self.query(entries : UInt8*, count : UInt64, arm : UInt64) : Int64
+    ready = 0_i64
+    i = 0_u64
+    while i < count
+      entry = entries + (i << 3).to_i64!
+      fd = entry.as(Int32*).value
+      wanted = (entry + 4_i64).as(UInt16*).value.to_u64!
+      result = 0_u64
+      if fd >= 0
+        if !valid?(fd.to_u64!)
+          result = Event::INVALID
+        else
+          message = uninitialized ABI::Message
+          clear(pointerof(message), Op::POLL)
+          message.b = wanted
+          message.cap = arm
+          answer = request(fd.to_u64!, pointerof(message), Pointer(UInt8).new(0_u64), 0_u64)
+          # servers without poll support are always ready
+          result = answer < 0 ? wanted & (Event::IN | Event::OUT) : answer.to_u64!
+        end
+      end
+      (entry + 6_i64).as(UInt16*).value = result.to_u16!
+      ready = ready &+ 1 if result != 0
+      i = i &+ 1
+    end
+    ready
+  end
+
+  # timeout is in ticks, negative waits forever
+  def self.poll(entries : UInt8*, count : UInt64, timeout : Int64) : Int64
+    deadline = timeout < 0 ? 0_u64 : System.invoke(Sys::CLOCK).to_u64! &+ timeout.to_u64!
+    while true
+      ready = query(entries, count, 0_u64)
+      return ready if ready != 0 || timeout == 0
+      handle = events
+      return handle if handle < 0
+      ready = query(entries, count, handle.to_u64!)
+      return ready if ready != 0
+      wait = 0_u64
+      if timeout > 0
+        now = System.invoke(Sys::CLOCK).to_u64!
+        return 0_i64 if now >= deadline
+        wait = deadline &- now
+      end
+      message = uninitialized ABI::Message
+      result = System.receive(handle.to_u64!, pointerof(message), Pointer(UInt8).new(0_u64), 0_u64, wait)
+      return 0_i64 if result == 0_i64 &- Errno::ETIMEDOUT
+      return result if result < 0 && result != 0_i64 &- Errno::EAGAIN
+    end
+  end
+
   def self.exit(status : UInt64) : NoReturn
     fd = 0_u64
     while fd < FDS

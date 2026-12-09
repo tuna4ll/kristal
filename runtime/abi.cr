@@ -84,6 +84,14 @@ module Flag
   CLOEXEC   = 0x80000_u64
 end
 
+module Event
+  IN      =  1_u64
+  OUT     =  4_u64
+  ERROR   =  8_u64
+  HANGUP  = 16_u64
+  INVALID = 32_u64
+end
+
 module Aux
   PHDR   =      3_u64
   PHENT  =      4_u64
@@ -158,6 +166,7 @@ module Op
   PIPE     = 11_u64
   UNLINK   = 12_u64
   MKDIR    = 13_u64
+  POLL     = 14_u64
 end
 
 # linux numbering, so a future libc can pass these through unchanged

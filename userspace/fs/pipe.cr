@@ -156,6 +156,18 @@ module Pipes
     true
   end
 
+  # what poll reports: plain files are always ready, pipes depend on their buffer and the other end
+  def self.ready(file : FS::File*, events : UInt64) : UInt64
+    return events & (Event::IN | Event::OUT) if file.value.pipe == 0
+    entry = pipe(file.value.pipe &- 1)
+    if file.value.side == 0
+      return Event::HANGUP | (events & Event::IN) unless writers?(entry)
+      return entry.value.count != 0 ? events & Event::IN : 0_u64
+    end
+    return Event::ERROR unless readers?(entry)
+    entry.value.count < SIZE ? events & Event::OUT : 0_u64
+  end
+
   def self.fail_now(message : ABI::Message*, error : Int64) : Bool
     fail(message, error)
     true

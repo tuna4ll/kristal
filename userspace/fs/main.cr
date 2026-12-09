@@ -275,6 +275,7 @@ end
 def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UInt64) : Bool
   op = message.value.tag
   request = message.value.length
+  transfer = message.value.cap
   message.value.length = 0_u64
   message.value.cap = 0_u64
   message.value.tag = 0_u64
@@ -323,6 +324,11 @@ def serve(sender : UInt64, message : ABI::Message*, data : UInt8*, capacity : UI
   file = Tree.file(id)
   return Pipes.fail_now(message, Errno::EBADF) if file.address == 0
   node = Tree.nodes + file.value.node.to_i64!
+  if op == Op::POLL
+    message.value.cap = transfer
+    Waiters.poll(sender, message, Pipes.ready(file, message.value.b))
+    return true
+  end
   if file.value.pipe != 0
     if op == Op::READ
       return Pipes.read(sender, file, id, message, data, capacity)
@@ -411,5 +417,9 @@ def main(argc : UInt64, argv : UInt8**) : Int32
       System.reply(service, sender.to_u64!, pointerof(message), data)
     end
     Pipes.flush(service, pointerof(message), data)
+    Waiters.wake do |id, events|
+      file = Tree.file(id)
+      file.address == 0 ? events | Event::INVALID : Pipes.ready(file, events)
+    end
   end
 end

@@ -19,7 +19,7 @@ PROMPT = "# "
 STEPS = [
     ("echo hello kristal", "hello kristal"),
     ("cat /etc/motd", "Welcome to Kristal."),
-    ("ls /bin | cat | wc -l", "12"),
+    ("ls /bin | cat | wc -l", "13"),
     ("ls -l /dev", "crw--w---- 0 console"),
     ("cd /etc", ""),
     ("pwd", "/etc"),
@@ -38,6 +38,8 @@ STEPS = [
     ("hello", "motd: Welcome to Kristal."),
     ("hello | wc -l", "6"),
     ("sigtest", "fault killed by 11"),
+    ("polltest", "signal: -1 EINTR"),
+    ("polltest stdin", "stdin ready 1: typed later", "typed later\r"),
     ("sleep 50", "^C", "\x03"),
     ("echo $?", "130"),
     ("sleep 50 | cat", "^C", "\x03"),

@@ -11,7 +11,7 @@ RUNTIME := $(wildcard runtime/*.cr userspace/lib/*.cr) scripts/compile.sh
 SBIN := console fs
 UTILS := cat echo ls mkdir rm sleep uname wc
 BIN := selftest $(UTILS)
-CBIN := hello sigtest
+CBIN := hello sigtest polltest
 PROGRAMS := $(SBIN) $(BIN) $(CBIN)
 
 .PHONY: all run test clean feasibility

@@ -49,6 +49,7 @@ end
 def respond(sender : UInt64, message : ABI::Message*, data : UInt8*) : Bool
   op = message.value.tag
   length = message.value.length
+  transfer = message.value.cap
   message.value.length = 0_u64
   message.value.cap = 0_u64
   if op == Op::WRITE
@@ -80,6 +81,11 @@ def respond(sender : UInt64, message : ABI::Message*, data : UInt8*) : Bool
     info.value.nlink = 1_u64
     message.value.length = sizeof(ABI::Stat).to_u64!
     message.value.tag = 0_u64
+  elsif op == Op::POLL
+    ready = message.value.b & Event::OUT
+    ready = ready | (message.value.b & Event::IN) if Terminal.available?
+    message.value.cap = transfer
+    Waiters.poll(sender, message, ready)
   elsif op == Op::CLOSE || op == Op::DUP
     message.value.tag = 0_u64
   elsif op == Op::SEEK
@@ -116,5 +122,6 @@ def main(argc : UInt64, argv : UInt8**) : Int32
       System.reply(service, sender.to_u64!, pointerof(message), data)
     end
     Terminal.serve(service, pointerof(message), data)
+    Waiters.wake { |id, events| Terminal.available? ? events & Event::IN : 0_u64 }
   end
 end
