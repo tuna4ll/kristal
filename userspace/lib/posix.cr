@@ -13,6 +13,7 @@ module Posix
   @@service = 0_u64
   @@break = 0_u64
   @@events = 0_u64
+  @@umask = 0o022_u64
   @@events_owner = 0_u64
   @@mapped = Layout::MAP
 
@@ -52,6 +53,7 @@ module Posix
     return if startup.value.magic != MAGIC
     @@root = startup.value.root
     @@service = startup.value.service
+    @@umask = startup.value.umask & 0o777
     entries = (data + sizeof(ABI::Startup)).as(ABI::Descriptor*)
     i = 0_u64
     while i < startup.value.count
@@ -85,6 +87,7 @@ module Posix
     startup.value.magic = MAGIC
     startup.value.root = @@root
     startup.value.service = service
+    startup.value.umask = @@umask
     entries = (buffer + sizeof(ABI::Startup)).as(ABI::Descriptor*)
     count = 0_u64
     fd = 0_u64
@@ -228,12 +231,13 @@ module Posix
     message.value.tag.to_i64!
   end
 
-  def self.open(path : UInt8*, mode : UInt64) : Int64
+  def self.open(path : UInt8*, mode : UInt64, permission : UInt64 = 0_u64) : Int64
     fd = lowest
     return fd if fd < 0
     message = uninitialized ABI::Message
     clear(pointerof(message), Op::OPEN)
     message.a = mode
+    message.b = (permission == 0 ? 0o666_u64 : permission) & ~@@umask
     buffer = uninitialized UInt8[256]
     result = path_request(Op::OPEN, path, pointerof(message), pointerof(buffer).as(UInt8*), 0_u64)
     return result if result < 0
@@ -328,14 +332,94 @@ module Posix
     result < 0 ? result : 0_i64
   end
 
-  def self.stat(path : UInt8*, info : UInt8*) : Int64
+  def self.stat(path : UInt8*, info : UInt8*, options : UInt64 = 0_u64) : Int64
     message = uninitialized ABI::Message
     clear(pointerof(message), Op::STAT)
+    message.b = options
     buffer = uninitialized UInt8[256]
     result = path_request(Op::STAT, path, pointerof(message), pointerof(buffer).as(UInt8*), 256_u64)
     return result if result < 0
     memcpy(info, pointerof(buffer).as(UInt8*), sizeof(ABI::Stat).to_u64!)
     0_i64
+  end
+
+  # both paths travel in one buffer, the second after the first one's nul
+  def self.two_paths(op : UInt64, first : UInt8*, second : UInt8*, absolute_first : Bool) : Int64
+    return error(Errno::ENOENT) if @@root == 0
+    buffer = uninitialized UInt8[600]
+    data = pointerof(buffer).as(UInt8*)
+    length = 0_i64
+    if absolute_first
+      length = absolute(first, data)
+      return length if length < 0
+    else
+      length = Text.length(first).to_i64!
+      return error(Errno::ENAMETOOLONG) if length > 255
+      memcpy(data, first, length.to_u64!)
+    end
+    data[length] = 0_u8
+    other = absolute(second, data + (length &+ 1))
+    return other if other < 0
+    message = uninitialized ABI::Message
+    clear(pointerof(message), op)
+    message.a = length.to_u64!
+    message.length = (length &+ 1 &+ other).to_u64!
+    result = System.call(@@root, pointerof(message), data, 0_u64)
+    result < 0 ? result : message.tag.to_i64!
+  end
+
+  def self.umask(value : UInt64) : Int64
+    old = @@umask
+    @@umask = value & 0o777
+    old.to_i64!
+  end
+
+  def self.rename(from : UInt8*, to : UInt8*) : Int64
+    two_paths(Op::RENAME, from, to, true)
+  end
+
+  def self.symlink(target : UInt8*, path : UInt8*) : Int64
+    two_paths(Op::SYMLINK, target, path, false)
+  end
+
+  def self.readlink(path : UInt8*, target : UInt8*, size : UInt64) : Int64
+    message = uninitialized ABI::Message
+    clear(pointerof(message), Op::READLINK)
+    buffer = uninitialized UInt8[256]
+    result = path_request(Op::READLINK, path, pointerof(message), pointerof(buffer).as(UInt8*), 256_u64)
+    return result if result < 0
+    count = result.to_u64! < size ? result.to_u64! : size
+    memcpy(target, pointerof(buffer).as(UInt8*), count)
+    count.to_i64!
+  end
+
+  def self.path_value(op : UInt64, path : UInt8*, value : UInt64) : Int64
+    message = uninitialized ABI::Message
+    clear(pointerof(message), op)
+    message.b = value
+    buffer = uninitialized UInt8[256]
+    path_request(op, path, pointerof(message), pointerof(buffer).as(UInt8*), 0_u64)
+  end
+
+  def self.statfs(path : UInt8*, info : UInt8*) : Int64
+    message = uninitialized ABI::Message
+    clear(pointerof(message), Op::STATFS)
+    buffer = uninitialized UInt8[256]
+    result = path_request(Op::STATFS, path, pointerof(message), pointerof(buffer).as(UInt8*), 256_u64)
+    return result if result < 0
+    memcpy(info, pointerof(buffer).as(UInt8*), 120_u64)
+    0_i64
+  end
+
+  def self.fstatfs(fd : UInt64, info : UInt8*) : Int64
+    message = uninitialized ABI::Message
+    clear(pointerof(message), Op::FSTATFS)
+    result = request(fd, pointerof(message), info, 120_u64)
+    result < 0 ? result : 0_i64
+  end
+
+  def self.ftruncate(fd : UInt64, size : UInt64) : Int64
+    simple(fd, Op::FTRUNCATE, size)
   end
 
   def self.getdents(fd : UInt64, buffer : UInt8*, count : UInt64) : Int64
@@ -353,9 +437,10 @@ module Posix
     path_request(Op::UNLINK, path, pointerof(message), pointerof(buffer).as(UInt8*), 0_u64)
   end
 
-  def self.mkdir(path : UInt8*) : Int64
+  def self.mkdir(path : UInt8*, permission : UInt64 = 0o755_u64) : Int64
     message = uninitialized ABI::Message
     clear(pointerof(message), Op::MKDIR)
+    message.a = permission & ~@@umask
     buffer = uninitialized UInt8[256]
     path_request(Op::MKDIR, path, pointerof(message), pointerof(buffer).as(UInt8*), 0_u64)
   end
@@ -530,6 +615,7 @@ module Posix
     return @@events.to_i64! if @@events != 0 && @@events_owner == pid
     System.close(@@events) if @@events != 0
     @@events = 0_u64
+    @@umask = 0o022_u64
     handle = System.endpoint
     return handle if handle < 0
     @@events = handle.to_u64!

@@ -34,6 +34,8 @@ STEPS = [
     ("echo $((6 * 7)) $(uname)", "42 Kristal"),
     ("for i in 1 2 3; do echo -n $i; done; echo", "123"),
     ("echo data > /tmp/x; echo more >> /tmp/x; cat /tmp/x | wc -l", "2"),
+    ("echo kept > /etc/note; cat /etc/note; rm /etc/note", "kept"),
+    ("umask 077; echo s > /tmp/s; ls -l /tmp/s; umask 022", "-rw------- 2 /tmp/s"),
     ("sleep 1 & wait; echo waited", "waited"),
     ("hello", "motd: Welcome to Kristal."),
     ("hello | wc -l", "6"),

@@ -11,11 +11,13 @@ module Linux
     elsif number == 1
       Posix.write(a, path(b), c)
     elsif number == 2
-      Posix.open(path(a), b)
+      Posix.open(path(a), b, c)
     elsif number == 3
       Posix.close(a)
-    elsif number == 4 || number == 6
+    elsif number == 4
       Posix.stat(path(a), path(b))
+    elsif number == 6
+      Posix.stat(path(a), path(b), 0x100_u64)
     elsif number == 5
       Posix.fstat(a, path(b))
     elsif number == 8
@@ -76,16 +78,32 @@ module Linux
       Posix.getcwd(path(a), b)
     elsif number == 80
       Posix.chdir(path(a))
+    elsif number == 76
+      Posix.path_value(Op::TRUNCATE, path(a), b)
+    elsif number == 77
+      Posix.ftruncate(a, b)
+    elsif number == 82
+      Posix.rename(path(a), path(b))
     elsif number == 83
-      Posix.mkdir(path(a))
+      Posix.mkdir(path(a), b)
     elsif number == 84
       Posix.unlink(path(a), 0x200_u64)
     elsif number == 87
       Posix.unlink(path(a), 0_u64)
+    elsif number == 88
+      Posix.symlink(path(a), path(b))
     elsif number == 89
-      Posix.error(Errno::EINVAL)
+      Posix.readlink(path(a), path(b), c)
+    elsif number == 90
+      Posix.path_value(Op::CHMOD, path(a), b)
+    elsif number == 91 || (number >= 92 && number <= 94) || number == 260 || number == 280 || number == 132 || number == 235
+      0_i64
+    elsif number == 137
+      Posix.statfs(path(a), path(b))
+    elsif number == 138
+      Posix.fstatfs(a, path(b))
     elsif number == 95
-      0o022_i64
+      Posix.umask(a)
     elsif number == 97
       limit(b, 0_u64, a)
     elsif number == 96
@@ -119,9 +137,11 @@ module Linux
       Posix.kill(b.to_i64!, c)
     elsif number == 228
       clock(Pointer(Int64).new(b), 1000000000_u64)
-    elsif number == 258 || number == 263
-      return Posix.error(Errno::EINVAL) if a.to_i64! != -100 && path(b)[0] != 47
-      number == 258 ? Posix.mkdir(path(b)) : Posix.unlink(path(b), c)
+    elsif number == 258 || number == 263 || number == 266 || number == 267 || number == 268 || number == 262
+      at(number, a, b, c, d)
+    elsif number == 264 || number == 316
+      return Posix.error(Errno::EINVAL) if (a.to_i64! != -100 && path(b)[0] != 47) || (c.to_i64! != -100 && path(d)[0] != 47)
+      Posix.rename(path(b), path(d))
     elsif number == 269 || number == 439
       return Posix.error(Errno::EINVAL) if a.to_i64! != -100 && path(b)[0] != 47
       access(path(b), c)
@@ -241,6 +261,28 @@ module Linux
   def self.clear(set : UInt64, count : UInt64)
     return if set == 0
     memset(Pointer(UInt8).new(set), 0, ((count &+ 63) >> 6) << 3)
+  end
+
+  # the *at calls, for paths that are absolute or relative to the working directory
+  def self.at(number : UInt64, directory : UInt64, file : UInt64, c : UInt64, d : UInt64) : Int64
+    name = path(file)
+    if number == 262 && d & 0x1000 != 0 && name[0] == 0
+      return Posix.fstat(directory, path(c))
+    end
+    return Posix.error(Errno::EINVAL) if number != 266 && directory.to_i64! != -100 && name[0] != 47
+    if number == 258
+      Posix.mkdir(name, c)
+    elsif number == 263
+      Posix.unlink(name, c)
+    elsif number == 266
+      Posix.symlink(path(directory), path(c))
+    elsif number == 267
+      Posix.readlink(name, path(c), d)
+    elsif number == 268
+      Posix.path_value(Op::CHMOD, name, c)
+    else
+      Posix.stat(name, path(c), d & 0x100)
+    end
   end
 
   def self.vector(fd : UInt64, entries : UInt64*, count : UInt64, write : Bool) : Int64

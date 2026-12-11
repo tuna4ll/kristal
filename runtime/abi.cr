@@ -17,6 +17,7 @@ lib ABI
     service : UInt64
     count : UInt64
     cwd : UInt64
+    umask : UInt64
   end
 
   struct Descriptor
@@ -71,6 +72,7 @@ module Mode
   REGULAR   = 0o100000_u32
   CHARACTER = 0o020000_u32
   FIFO      = 0o010000_u32
+  LINK      = 0o120000_u32
 end
 
 module Flag
@@ -81,6 +83,7 @@ module Flag
   APPEND    =   0x400_u64
   TRUNCATE  =   0x200_u64
   DIRECTORY = 0x10000_u64
+  NOFOLLOW  = 0x20000_u64
   CLOEXEC   = 0x80000_u64
 end
 
@@ -153,20 +156,28 @@ module Device
 end
 
 module Op
-  READ     =  1_u64
-  WRITE    =  2_u64
-  OPEN     =  3_u64
-  CLOSE    =  4_u64
-  DUP      =  5_u64
-  STAT     =  6_u64
-  FSTAT    =  7_u64
-  GETDENTS =  8_u64
-  SEEK     =  9_u64
-  IOCTL    = 10_u64
-  PIPE     = 11_u64
-  UNLINK   = 12_u64
-  MKDIR    = 13_u64
-  POLL     = 14_u64
+  READ      =  1_u64
+  WRITE     =  2_u64
+  OPEN      =  3_u64
+  CLOSE     =  4_u64
+  DUP       =  5_u64
+  STAT      =  6_u64
+  FSTAT     =  7_u64
+  GETDENTS  =  8_u64
+  SEEK      =  9_u64
+  IOCTL     = 10_u64
+  PIPE      = 11_u64
+  UNLINK    = 12_u64
+  MKDIR     = 13_u64
+  POLL      = 14_u64
+  RENAME    = 15_u64
+  SYMLINK   = 16_u64
+  READLINK  = 17_u64
+  CHMOD     = 18_u64
+  TRUNCATE  = 19_u64
+  STATFS    = 20_u64
+  FTRUNCATE = 21_u64
+  FSTATFS   = 22_u64
 end
 
 # linux numbering, so a future libc can pass these through unchanged
@@ -186,6 +197,7 @@ module Errno
   EFAULT       =  14_i64
   EBUSY        =  16_i64
   EEXIST       =  17_i64
+  EXDEV        =  18_i64
   ENODEV       =  19_i64
   ENOTDIR      =  20_i64
   EISDIR       =  21_i64
@@ -202,6 +214,7 @@ module Errno
   ENAMETOOLONG =  36_i64
   ENOSYS       =  38_i64
   ENOTEMPTY    =  39_i64
+  ELOOP        =  40_i64
   ETIMEDOUT    = 110_i64
 end
 

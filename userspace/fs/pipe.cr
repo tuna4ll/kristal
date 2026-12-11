@@ -51,15 +51,15 @@ module Pipes
       index = index &+ 1
     end
     return fail(message, Errno::ENFILE) if index == COUNT
-    reader = Tree.open(0_u64)
-    writer = Tree.open(0_u64)
+    reader = Files.open(0_u64, 0_u64)
+    writer = Files.open(0_u64, 0_u64)
     if reader == 0 || writer == 0
-      (Tree.files + reader.to_i64!).value.refs = 0_u64 if reader != 0
+      (Files.all + reader.to_i64!).value.refs = 0_u64 if reader != 0
       return fail(message, Errno::ENFILE)
     end
-    (Tree.files + reader.to_i64!).value.pipe = index &+ 1
-    (Tree.files + writer.to_i64!).value.pipe = index &+ 1
-    (Tree.files + writer.to_i64!).value.side = 1_u64
+    (Files.all + reader.to_i64!).value.pipe = index &+ 1
+    (Files.all + writer.to_i64!).value.pipe = index &+ 1
+    (Files.all + writer.to_i64!).value.side = 1_u64
     entry = pipe(index)
     entry.value.head = 0_u64
     entry.value.count = 0_u64
@@ -70,11 +70,11 @@ module Pipes
   end
 
   def self.readers?(entry : FS::Pipe*) : Bool
-    Tree.files[entry.value.reader].refs != 0
+    Files.all[entry.value.reader].refs != 0
   end
 
   def self.writers?(entry : FS::Pipe*) : Bool
-    Tree.files[entry.value.writer].refs != 0
+    Files.all[entry.value.writer].refs != 0
   end
 
   def self.take(entry : FS::Pipe*, index : UInt64, target : UInt8*, count : UInt64) : UInt64
@@ -198,7 +198,7 @@ module Pipes
       while slot < WAITERS
         waiter = writer(slot)
         if waiter.value.pid != 0
-          file = Tree.file(waiter.value.file)
+          file = Files.file(waiter.value.file)
           entry = pipe(file.value.pipe &- 1)
           if file.address == 0 || !readers?(entry)
             answer(service, waiter.value.pid, message, data, 0_i64 &- Errno::EPIPE, 0_u64)
@@ -220,7 +220,7 @@ module Pipes
         end
         waiter = reader(slot)
         if waiter.value.pid != 0
-          file = Tree.file(waiter.value.file)
+          file = Files.file(waiter.value.file)
           entry = pipe(file.value.pipe &- 1)
           if file.address == 0
             waiter.value.pid = 0_u64
