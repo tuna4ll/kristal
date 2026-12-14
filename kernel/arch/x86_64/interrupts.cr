@@ -20,6 +20,45 @@ end
 
 module Timer
   @@ticks = 0_u64
+  @@epoch = 0_u64
+
+  def self.cmos(register : UInt8) : UInt64
+    Arch.port_out(0x70_u16, register)
+    Arch.port_in(0x71_u16).to_u64!
+  end
+
+  def self.decode(value : UInt64, binary : Bool) : UInt64
+    binary ? value : (value & 15) &+ (value >> 4) &* 10
+  end
+
+  # reads the cmos clock once; after that the tick count carries the time forward
+  def self.read_clock
+    while cmos(0x0a_u8) & 0x80 != 0
+    end
+    format = cmos(0x0b_u8)
+    binary = format & 4 != 0
+    second = decode(cmos(0_u8), binary)
+    minute = decode(cmos(2_u8), binary)
+    raw = cmos(4_u8)
+    hour = decode(raw & 0x7f, binary)
+    hour = (hour &+ 12).unsafe_mod(24_u64) if format & 2 == 0 && raw & 0x80 != 0
+    day = decode(cmos(7_u8), binary)
+    month = decode(cmos(8_u8), binary)
+    year = decode(cmos(9_u8), binary) &+ 2000
+    # days from civil, shifted so the year starts in march
+    year = year &- 1 if month <= 2
+    era = year.unsafe_div(400_u64)
+    of_era = year &- era &* 400
+    shifted = month > 2 ? month &- 3 : month &+ 9
+    of_year = (153_u64 &* shifted &+ 2).unsafe_div(5_u64) &+ day &- 1
+    of_cycle = of_era &* 365 &+ of_era.unsafe_div(4_u64) &- of_era.unsafe_div(100_u64) &+ of_year
+    days = era &* 146097 &+ of_cycle &- 719468
+    @@epoch = days &* 86400 &+ hour &* 3600 &+ minute &* 60 &+ second
+  end
+
+  def self.time : UInt64
+    @@epoch &+ @@ticks.unsafe_div(100_u64)
+  end
 
   def self.pic(port : UInt16, value : UInt8)
     Arch.port_out(port, value)

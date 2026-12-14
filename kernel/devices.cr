@@ -1,4 +1,6 @@
 module Devices
+  DISK_PORTS = 64_u64
+  @@disk_port = 0_u64
   @@irqs = uninitialized UInt64[16]
   @@initrd = 0_u64
   @@initrd_size = 0_u64
@@ -23,8 +25,76 @@ module Devices
       return frame
     elsif kind == Device::INITRD
       return map_initrd(frame, address)
+    elsif kind == Device::DISK
+      return Syscalls.fail(frame, Errno::ENODEV) if @@disk_port == 0
+      region = uninitialized ABI::Region
+      region.address = @@disk_port
+      region.length = DISK_PORTS
+      return Syscalls.fail(frame, Errno::EFAULT) unless Memory.copy_user(Processes.root, address, pointerof(region).as(UInt8*), 16_u64, true)
+      frame[Frame::RAX] = 0_u64
+      return frame
     end
     Syscalls.fail(frame, Errno::EINVAL)
+  end
+
+  def self.disk_port : UInt64
+    @@disk_port
+  end
+
+  def self.config(device : UInt64, offset : UInt64) : UInt32
+    Arch.port_out32(0xcf8_u16, (0x80000000_u64 | (device << 8) | (offset & 0xfc)).to_u32!)
+    Arch.port_in32(0xcfc_u16)
+  end
+
+  def self.configure(device : UInt64, offset : UInt64, value : UInt32)
+    Arch.port_out32(0xcf8_u16, (0x80000000_u64 | (device << 8) | (offset & 0xfc)).to_u32!)
+    Arch.port_out32(0xcfc_u16, value)
+  end
+
+  # finds a legacy virtio block device on bus 0 and turns on its io ports and bus mastering
+  def self.scan
+    device = 0_u64
+    while device < 256
+      id = config(device, 0_u64)
+      if id == 0x10011af4_u32
+        bar = config(device, 0x10_u64)
+        if bar & 1 != 0
+          @@disk_port = (bar & 0xfffc_u32).to_u64!
+          configure(device, 4_u64, config(device, 4_u64) | 5_u32)
+          Console.write("[Kristal] virtio block device at port ")
+          Console.hex(@@disk_port)
+          Console.write("\n")
+          return
+        end
+      end
+      device = device &+ 1
+    end
+  end
+
+  # physically contiguous memory a driver can hand to a device
+  def self.dma(frame : UInt64*, length : UInt64, address : UInt64) : UInt64*
+    return Syscalls.fail(frame, Errno::EPERM) unless allowed?(Device::DISK)
+    pages = (length &+ 4095) >> 12
+    return Syscalls.fail(frame, Errno::EINVAL) if pages == 0 || pages > 64
+    return Syscalls.fail(frame, Errno::ENOMEM) unless Memory.reserve(pages &+ 4)
+    root = Processes.root
+    base = Layout::DMA
+    while Memory.lookup(root, base) != 0
+      base = base &+ (64_u64 << 12)
+    end
+    block = Memory.alloc_pages(pages)
+    physical = Memory.physical(block.address)
+    i = 0_u64
+    while i < pages
+      Memory.map(root, base &+ (i << 12), physical &+ (i << 12), Memory::NX | Memory::WRITE)
+      i = i &+ 1
+    end
+    region = uninitialized ABI::Region
+    region.address = base
+    region.length = physical
+    return Syscalls.fail(frame, Errno::EFAULT) unless Memory.copy_user(root, address, pointerof(region).as(UInt8*), 16_u64, true)
+    frame[Frame::RAX] = 0_u64
+    frame
   end
 
   def self.map_initrd(frame : UInt64*, address : UInt64) : UInt64*

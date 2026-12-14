@@ -107,7 +107,11 @@ module Linux
     elsif number == 97
       limit(b, 0_u64, a)
     elsif number == 96
-      clock(Pointer(Int64).new(a), 1000000_u64)
+      clock(Pointer(Int64).new(a), 1000000_u64, true)
+    elsif number == 201
+      seconds = System.invoke(Sys::TIME)
+      Pointer(Int64).new(a).value = seconds if a != 0
+      seconds
     elsif number == 102 || number == 104 || number == 107 || number == 108
       0_i64
     elsif number == 109
@@ -136,7 +140,7 @@ module Linux
     elsif number == 234
       Posix.kill(b.to_i64!, c)
     elsif number == 228
-      clock(Pointer(Int64).new(b), 1000000000_u64)
+      clock(Pointer(Int64).new(b), 1000000000_u64, a == 0 || a == 5 || a == 8)
     elsif number == 258 || number == 263 || number == 266 || number == 267 || number == 268 || number == 262
       at(number, a, b, c, d)
     elsif number == 264 || number == 316
@@ -302,10 +306,10 @@ module Linux
     total
   end
 
-  # the tick counter is all the time there is, units is what one second holds
-  def self.clock(target : Int64*, units : UInt64) : Int64
+  # ticks are 10ms; wall clock seconds come from the cmos clock read at boot
+  def self.clock(target : Int64*, units : UInt64, wall : Bool) : Int64
     ticks = System.invoke(Sys::CLOCK).to_u64!
-    target[0] = ticks.unsafe_div(100_u64).to_i64!
+    target[0] = wall ? System.invoke(Sys::TIME) : ticks.unsafe_div(100_u64).to_i64!
     target[1] = (ticks.unsafe_mod(100_u64) &* units.unsafe_div(100_u64)).to_i64!
     0_i64
   end

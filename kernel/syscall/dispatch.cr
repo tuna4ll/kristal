@@ -56,6 +56,8 @@ module Syscalls
       return Processes.linux(frame, a)
     elsif number == Sys::CLOCK
       frame[Frame::RAX] = Timer.ticks
+    elsif number == Sys::TIME
+      frame[Frame::RAX] = Timer.time
     elsif number == Sys::SETPGID
       return Processes.set_group(frame, a, b)
     elsif number == Sys::GETPGID
@@ -70,6 +72,8 @@ module Syscalls
       return Signals.sigreturn(frame, a)
     elsif number == Sys::SIGSUSPEND
       return Signals.suspend(frame, a)
+    elsif number == Sys::DMA
+      return Devices.dma(frame, a, b)
     elsif number == Sys::NOTIFY
       return IPC.raise_bits(frame, a, b)
     elsif number == Sys::COPY

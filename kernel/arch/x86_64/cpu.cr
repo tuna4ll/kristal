@@ -9,6 +9,16 @@ module Arch
     value
   end
 
+  def self.port_out32(port : UInt16, value : UInt32)
+    asm("outl %eax, %dx" :: "{dx}"(port), "{eax}"(value) :: "volatile")
+  end
+
+  def self.port_in32(port : UInt16) : UInt32
+    value = 0_u32
+    asm("inl %dx, %eax" : "={eax}"(value) : "{dx}"(port) :: "volatile")
+    value
+  end
+
   def self.debug_exit(value : UInt32)
     asm("outl %eax, %dx" :: "{dx}"(0xf4_u16), "{eax}"(value) :: "volatile")
   end
@@ -142,6 +152,17 @@ module CPU
   def self.set_io(devices : UInt64)
     @@tss[104 &+ (0x3f8 >> 3)] = devices & Device::SERIAL != 0 ? 0_u8 : 0xff_u8
     @@tss[104 &+ (0x60 >> 3)] = devices & Device::KEYBOARD != 0 ? 0xee_u8 : 0xff_u8
+    allow(Devices.disk_port, Devices::DISK_PORTS, devices & Device::DISK != 0) if Devices.disk_port != 0
+  end
+
+  def self.allow(first : UInt64, count : UInt64, open : Bool)
+    port = first
+    while port < first &+ count
+      index = 104 &+ (port >> 3)
+      bit = 1_u8 << (port & 7)
+      @@tss[index] = open ? @@tss[index] & ~bit : @@tss[index] | bit
+      port = port &+ 1
+    end
   end
 
   def self.init

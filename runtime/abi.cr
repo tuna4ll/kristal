@@ -140,6 +140,8 @@ module Sys
   SIGRETURN  = 26_u64
   SIGSUSPEND = 27_u64
   NOTIFY     = 28_u64
+  DMA        = 29_u64
+  TIME       = 30_u64
 end
 
 module Right
@@ -149,35 +151,40 @@ module Right
 end
 
 module Device
-  DISPLAY  = 1_u64
-  SERIAL   = 2_u64
-  KEYBOARD = 4_u64
-  INITRD   = 8_u64
+  DISPLAY  =  1_u64
+  SERIAL   =  2_u64
+  KEYBOARD =  4_u64
+  INITRD   =  8_u64
+  DISK     = 16_u64
 end
 
 module Op
-  READ      =  1_u64
-  WRITE     =  2_u64
-  OPEN      =  3_u64
-  CLOSE     =  4_u64
-  DUP       =  5_u64
-  STAT      =  6_u64
-  FSTAT     =  7_u64
-  GETDENTS  =  8_u64
-  SEEK      =  9_u64
-  IOCTL     = 10_u64
-  PIPE      = 11_u64
-  UNLINK    = 12_u64
-  MKDIR     = 13_u64
-  POLL      = 14_u64
-  RENAME    = 15_u64
-  SYMLINK   = 16_u64
-  READLINK  = 17_u64
-  CHMOD     = 18_u64
-  TRUNCATE  = 19_u64
-  STATFS    = 20_u64
-  FTRUNCATE = 21_u64
-  FSTATFS   = 22_u64
+  READ         =  1_u64
+  WRITE        =  2_u64
+  OPEN         =  3_u64
+  CLOSE        =  4_u64
+  DUP          =  5_u64
+  STAT         =  6_u64
+  FSTAT        =  7_u64
+  GETDENTS     =  8_u64
+  SEEK         =  9_u64
+  IOCTL        = 10_u64
+  PIPE         = 11_u64
+  UNLINK       = 12_u64
+  MKDIR        = 13_u64
+  POLL         = 14_u64
+  RENAME       = 15_u64
+  SYMLINK      = 16_u64
+  READLINK     = 17_u64
+  CHMOD        = 18_u64
+  TRUNCATE     = 19_u64
+  STATFS       = 20_u64
+  FTRUNCATE    = 21_u64
+  FSTATFS      = 22_u64
+  CAPACITY     = 23_u64
+  SECTOR_READ  = 24_u64
+  SECTOR_WRITE = 25_u64
+  SYNC         = 26_u64
 end
 
 # linux numbering, so a future libc can pass these through unchanged
@@ -224,6 +231,7 @@ module Layout
   MAP       =   0x1000000000_u64
   DEVICE    = 0x700000000000_u64
   INITRD    = 0x710000000000_u64
+  DMA       = 0x720000000000_u64
   STACK     = 0x7fffffff0000_u64
   STACK_MAX =       0x800000_u64
   END       = 0x800000000000_u64

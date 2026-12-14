@@ -107,7 +107,9 @@ fun kernel_main(hhdm : UInt64*, memmap : UInt64*, modules : UInt64*, framebuffer
   Signals.init
   Console.write("[Kristal] Loading userspace ELF\n")
   Devices.initrd(Pointer(UInt64).new(files[1]))
-  Processes.create(Pointer(UInt64).new(files[0]), "init", Device::DISPLAY | Device::SERIAL | Device::KEYBOARD | Device::INITRD)
+  Devices.scan
+  Processes.create(Pointer(UInt64).new(files[0]), "init", Device::DISPLAY | Device::SERIAL | Device::KEYBOARD | Device::INITRD | Device::DISK)
+  Timer.read_clock
   Timer.init
   Console.write("[Kristal] PIT timer: 100 Hz\n")
   Console.write("[Kristal] Round-robin: 50 ms quantum\n")
