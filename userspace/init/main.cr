@@ -6,7 +6,7 @@ TERMCAP = "TERMCAP=kristal|kristal console:am:xn:bs:co#80:li#25:le=^H:nd=\\E[C:u
           "ce=\\E[K:cd=\\E[J:cl=\\E[H\\E[2J:ho=\\E[H:cm=\\E[%i%d;%dH:ku=\\E[A:kd=\\E[B:kr=\\E[C:kl=\\E[D:kh=\\E[H:@7=\\E[F:"
 
 module Init
-  ALL = Device::DISPLAY | Device::SERIAL | Device::KEYBOARD | Device::INITRD
+  ALL = Device::DISPLAY | Device::SERIAL | Device::KEYBOARD | Device::INITRD | Device::DISK
   @@initrd = Pointer(UInt8).new(0_u64)
   @@length = 0_u64
 
@@ -19,21 +19,22 @@ module Init
   end
 
   # the child keeps only the devices it is given and runs the image straight from the initrd
-  def self.spawn(path : String, service : UInt64, devices : UInt64) : Int64
+  def self.spawn(path : String, service : UInt64, devices : UInt64, argument : UInt8* = Pointer(UInt8).new(0_u64)) : Int64
     pid = System.fork
     return pid if pid != 0
     System.drop(ALL & ~devices)
     size = 0_u64
     image = Tar.find(@@initrd, @@length, path.to_unsafe, pointerof(size))
     System.exit(127_u64) if image.address == 0
-    args = uninitialized UInt8*[2]
+    args = uninitialized UInt8*[3]
     argv = pointerof(args).as(UInt8**)
     argv[0] = path.to_unsafe
-    argv[1] = Pointer(UInt8).new(0_u64)
+    argv[1] = argument
+    argv[2] = Pointer(UInt8).new(0_u64)
     blob = uninitialized UInt8[2048]
     data = pointerof(blob).as(UInt8*)
     length = Posix.startup(data, service)
-    System.exec(image, size, argv, argv + 1_i64, data, length)
+    System.exec(image, size, argv, argv + 2_i64, data, length)
     System.exit(126_u64)
   end
 end
@@ -51,9 +52,24 @@ def main(argc : UInt64, argv : UInt8**) : Int32
     Posix.install(fd, client.to_u64!, 0_u64)
     fd = fd &+ 1
   end
+  # the disk service only runs when the kernel found a disk
+  disk = uninitialized ABI::Region
+  argument = uninitialized UInt8[24]
+  text = pointerof(argument).as(UInt8*)
+  text[0] = 0_u8
+  client = 0_i64
+  if System.device(Device::DISK, pointerof(disk).as(UInt8*)) == 0
+    drive = System.endpoint
+    return 1 if drive < 0
+    return 1 if Init.spawn("sbin/disk", drive.to_u64!, Device::DISK) < 0
+    client = System.copy(drive.to_u64!, Right::CALL)
+    System.close(drive.to_u64!)
+    Text.decimal(client.to_u64!, text) if client > 0
+  end
   files = System.endpoint
   return 1 if files < 0
-  return 1 if Init.spawn("sbin/fs", files.to_u64!, Device::INITRD) < 0
+  return 1 if Init.spawn("sbin/fs", files.to_u64!, Device::INITRD, text[0] == 0 ? Pointer(UInt8).new(0_u64) : text) < 0
+  System.close(client.to_u64!) if text[0] != 0
   root = System.copy(files.to_u64!, Right::CALL | Right::GRANT)
   return 1 if root < 0
   System.close(files.to_u64!)

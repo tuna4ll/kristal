@@ -8,7 +8,7 @@ BASH_SHA256 := 9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff
 BASH_CACHE := bash_cv_dev_fd=absent bash_cv_dev_stdin=absent bash_cv_wexitstatus_offset=8 bash_cv_unusable_rtsigs=no
 QEMU := qemu-system-x86_64 -machine q35 -cpu qemu64,+nx -m 128M -display gtk -vga std -serial stdio -monitor none -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04 -debugcon file:build/kernel.log
 RUNTIME := $(wildcard runtime/*.cr userspace/lib/*.cr) scripts/compile.sh
-SBIN := console fs
+SBIN := console fs disk
 UTILS := cat echo head ln ls mkdir mv rm sleep touch uname wc
 BIN := selftest $(UTILS)
 CBIN := hello sigtest polltest
